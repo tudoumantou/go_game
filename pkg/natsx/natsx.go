@@ -1,6 +1,7 @@
 package natsx
 
 import (
+	"crypto/tls"
 	"fmt"
 	"strings"
 	"sync"
@@ -50,6 +51,16 @@ type Config struct {
 	// 发送方以为发出去了，接收方永远收不到，只有权限规则和实际行为对不上
 	// 的时候才会发现。生产装配把它接到日志上（Warn 级别）。
 	ErrorHandler func(error)
+
+	// TLS：任一字段非空/true 即隐含开启（不必单设 Secure）。
+	//
+	// 生产用 CAFile 校验服务端；本地自签可用 SkipVerify（仅限本地）。
+	// 服务端开了 tls.verify 时还要配 ClientCert/ClientKey（mTLS）。
+	Secure     bool
+	CAFile     string
+	ClientCert string
+	ClientKey  string
+	SkipVerify bool
 
 	ReconnectWait time.Duration
 	MaxReconnect  int
@@ -116,6 +127,25 @@ func Connect(cfg Config) (*Bus, error) {
 		opts = append(opts, nats.Token(cfg.Token))
 	case cfg.User != "":
 		opts = append(opts, nats.UserInfo(cfg.User, cfg.Password))
+	}
+	// nats.go 的 RootCAs / ClientCert 也会隐式打开 Secure；这里统一显式
+	// 构造，避免「配了证书却没开 TLS」的歧义。
+	if cfg.Secure || cfg.CAFile != "" || cfg.ClientCert != "" || cfg.SkipVerify {
+		tlsCfg := &tls.Config{
+			MinVersion: tls.VersionTLS12,
+			// #nosec G402 -- SkipVerify 只应由本地自签环境打开；生产配置
+			// 走 CAFile 校验，代码侧无法区分部署环境，所以把开关暴露出来。
+			InsecureSkipVerify: cfg.SkipVerify,
+		}
+		opts = append(opts, nats.Secure(tlsCfg))
+		if cfg.CAFile != "" {
+			// RootCAs 在读文件失败时直接让 Connect 返回错误——证书路径
+			// 配错属于启动期配置错误，静默退回明文会直接毁掉加密。
+			opts = append(opts, nats.RootCAs(cfg.CAFile))
+		}
+		if cfg.ClientCert != "" {
+			opts = append(opts, nats.ClientCert(cfg.ClientCert, cfg.ClientKey))
+		}
 	}
 	if cfg.ErrorHandler != nil {
 		h := cfg.ErrorHandler

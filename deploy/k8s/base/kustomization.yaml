@@ -9,10 +9,13 @@ resources:
   - configmaps/center.yaml
   - configmaps/cross.yaml
   - configmaps/login.yaml
+  - configmaps/nats.yaml
   - secrets/mysql.yaml
   - secrets/rsa.yaml
+  - secrets/nats.yaml
   - ../workloads/gateway
   - ../workloads/login
   - ../workloads/game
   - ../workloads/center
   - ../workloads/cross
+  - ../workloads/nats

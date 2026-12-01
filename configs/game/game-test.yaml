@@ -112,6 +112,11 @@ nats:
   password: ""
   token: ""
   creds: ""
+  # TLS：本地自签证书，跳过服务端校验（仅限开发，生产必须配 ca_file）
+  secure: true
+  skip_verify: true
+  # ca_file: "/etc/nats/tls/ca.pem"
+  # client_cert/client_key 服务端开启 tls.verify 时才需要，且必须成对
 
 # 链路追踪（OTel SDK + OTLP gRPC，对接 Tempo/Jaeger）
 # 默认关闭：pkg/trace 打点 API 照常可用但为 noop；部署采集端后改为 true。

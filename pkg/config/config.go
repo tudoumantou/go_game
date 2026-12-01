@@ -276,6 +276,18 @@ type NatsConfig struct {
 	Password  string `yaml:"password"`
 	Token     string `yaml:"token"`
 	CredsFile string `yaml:"creds"` // NKey/JWT creds 文件路径，与上面三项互斥
+
+	// TLS：任一字段非空即隐含开启 TLS（不必再写 secure: true）。
+	//
+	// secure  开启 TLS；未配 ca_file 且未配 skip_verify 时用系统根证书
+	// ca_file 服务端 CA 证书（自签/私有 CA 必配，否则握手失败）
+	// client_cert/client_key  mTLS 客户端证书（服务端 tls.verify=true 时必配）
+	// skip_verify  跳过服务端证书校验，**仅限本地自签开发**，生产禁用
+	Secure     bool   `yaml:"secure"`
+	CAFile     string `yaml:"ca_file"`
+	ClientCert string `yaml:"client_cert"`
+	ClientKey  string `yaml:"client_key"`
+	SkipVerify bool   `yaml:"skip_verify"`
 }
 
 type EtcdConfig struct {
@@ -600,6 +612,11 @@ func (c *Config) Validate() error {
 	// 各服务至少声明一个监听地址
 	if c.Server.TCPAddr == "" && c.Server.HTTPAddr == "" && c.Server.GRPCAddr == "" {
 		return fmt.Errorf("server 至少需要一个监听地址（tcp_addr/http_addr/grpc_addr）")
+	}
+	// NATS mTLS 证书必须成对出现：只给一边会让 nats.go 在建连时报
+	// "certificate/key mismatch" 之类的底层错误，不如在这里说清楚。
+	if (c.Nats.ClientCert == "") != (c.Nats.ClientKey == "") {
+		return fmt.Errorf("nats.client_cert 与 nats.client_key 必须同时配置或同时留空")
 	}
 	if len(c.Redis.Addrs) > 0 && c.Redis.MinIdleConn > c.Redis.PoolSize {
 		return fmt.Errorf("redis.min_idle_conns(%d) 必须 ≤ pool_size(%d)", c.Redis.MinIdleConn, c.Redis.PoolSize)

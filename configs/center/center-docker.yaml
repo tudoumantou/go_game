@@ -74,6 +74,12 @@ nats:
   password: "${NATS_PASSWORD}"
   token: ""
   creds: ""
+  # TLS：校验服务端证书；自签/私有 CA 必须挂 ca_file，缺路径会直接建连失败
+  secure: true
+  ca_file: "/etc/nats/tls/ca.pem"
+  # 服务端 tls.verify=true 时再开 mTLS（两项必须成对，否则启动期报错）
+  # client_cert: "/etc/nats/tls/client.pem"
+  # client_key:  "/etc/nats/tls/client-key.pem"
 
 # 链路追踪（OTel SDK + OTLP gRPC，对接 Tempo/Jaeger）
 # 默认关闭：pkg/trace 打点 API 照常可用但为 noop；部署采集端后改为 true。

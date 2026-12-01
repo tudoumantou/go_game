@@ -1,8 +1,19 @@
 package natsx
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"math/big"
+	"net"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -422,4 +433,114 @@ func TestAuthPublishPermission(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 		// 预期：服务端丢弃
 	}
+}
+
+// TestTLS 验证 TLS 客户端选项确实生效。
+//
+// 用内存里生成的自签证书起一个要求 TLS 的 nats-server，分别验证：
+//   - 配 CAFile 能握手（生产路径）
+//   - SkipVerify 能握手（本地自签路径）
+//   - 什么都不配连不上（防止"配了服务端 TLS 却静默退回明文"）
+//   - CA 文件路径写错在建连期就报错（不留到运行期）
+func TestTLS(t *testing.T) {
+	cert, caPath := selfSignedCert(t)
+	ns, err := natsserver.NewServer(&natsserver.Options{
+		Host:      "127.0.0.1",
+		Port:      -1,
+		TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}},
+	})
+	if err != nil {
+		t.Fatalf("new tls nats server: %v", err)
+	}
+	go ns.Start()
+	if !ns.ReadyForConnections(3 * time.Second) {
+		t.Fatal("tls nats server not ready")
+	}
+	defer ns.Shutdown()
+
+	for _, c := range []struct {
+		name string
+		cfg  Config
+		want bool
+	}{
+		{"CA 校验", Config{CAFile: caPath}, true},
+		{"跳过校验（本地）", Config{SkipVerify: true}, true},
+		{"无 TLS 配置", Config{}, false},
+		{"CA 路径写错", Config{CAFile: caPath + ".missing"}, false},
+	} {
+		c.cfg.URL = ns.ClientURL()
+		c.cfg.Timeout = time.Second
+		bus, err := Connect(c.cfg)
+		if (err == nil) != c.want {
+			if bus != nil {
+				bus.Close()
+			}
+			t.Fatalf("%s: connect err = %v, 期望成功=%v", c.name, err, c.want)
+		}
+		if bus != nil {
+			bus.Close()
+		}
+	}
+
+	// 握手成功之后发布/订阅链路照常可用（TLS 只换传输，不动消息语义）。
+	bus, err := Connect(Config{URL: ns.ClientURL(), CAFile: caPath, Timeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bus.Close()
+	got := make(chan string, 1)
+	if err := bus.Subscribe(bus.RelayNodeSubSubject("game-02"),
+		func() proto.Message { return &internalv2.RelayPush{} },
+		func(m proto.Message) error {
+			got <- m.(*internalv2.RelayPush).GetFromNode()
+			return nil
+		}); err != nil {
+		t.Fatal(err)
+	}
+	if err := bus.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err := bus.Publish(bus.RelayNodeSubject("game-02", "game-01"),
+		&internalv2.RelayPush{RelayId: "tls-1", FromNode: "game-01"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case v := <-got:
+		if v != "game-01" {
+			t.Fatalf("TLS 链路载荷错误: %q", v)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("TLS 链路没收到消息")
+	}
+}
+
+// selfSignedCert 生成一张仅用于测试的 localhost 自签证书，返回 TLS 证书与
+// PEM 格式的 CA 文件路径（供 RootCAs 选项读取）。
+func selfSignedCert(t *testing.T) (tls.Certificate, string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "localhost"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		DNSNames:              []string{"localhost"},
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, path
 }

@@ -35,3 +35,15 @@ data:
       snapshot_interval: 5m
       mysql_shard: 10              # 统计落库分片
     
+
+    nats:                          # 跨服玩法唯一传输（上报订阅 + 分组下发）
+      url: "${NATS_URL}"
+      reconnect_wait: "2s"
+      max_reconnect: 60
+      timeout: "2s"
+      user: "${NATS_USER}"
+      password: "${NATS_PASSWORD}"
+      token: ""
+      creds: ""
+      secure: true
+      ca_file: "/etc/nats/tls/ca.pem"

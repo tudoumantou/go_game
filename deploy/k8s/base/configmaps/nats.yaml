@@ -1,0 +1,39 @@
+# base/configmaps/nats.yaml —— NATS 服务端配置
+#
+# 与 deploy/nats/nats.conf 内容一致（那份供本地 compose 使用）。改一处要同步
+# 另一处；两份都只有「结构」，账号密码在 nats-auth Secret 的 auth.conf 里。
+# 注意 nats-server 的 include 路径相对于本配置文件所在目录，所以写 "auth.conf"。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nats-config
+data:
+  nats.conf: |
+    port: 4222
+    http: 8222                    # /healthz /varz /connz /subsz
+
+    # server_name 由 StatefulSet 的 --server_name 参数按 Pod 序号覆盖
+
+    # 三节点集群：routes 写全三个地址，连自己那条会被 NATS 忽略。
+    cluster {
+      name: "game-study"
+      port: 6222
+      routes: [
+        nats://nats-0.nats-headless:6222
+        nats://nats-1.nats-headless:6222
+        nats://nats-2.nats-headless:6222
+      ]
+    }
+
+    # 不用 JetStream：跨服链路 at-most-once，丢一条改分由下一轮全量上报收敛。
+    jetstream: false
+
+    # verify 不开：身份由 user/password + publish 权限负责；客户端校验服务端。
+    # 要升级 mTLS 时打开 verify: true 并给每个客户端配 client_cert/client_key。
+    tls {
+      cert_file: "/etc/nats/tls/server.pem"
+      key_file:  "/etc/nats/tls/server-key.pem"
+      ca_file:   "/etc/nats/tls/ca.pem"
+    }
+
+    include "auth.conf"

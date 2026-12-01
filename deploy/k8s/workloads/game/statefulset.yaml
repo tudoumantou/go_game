@@ -25,8 +25,15 @@ spec:
           env:
             - name: MYSQL_PASSWORD
               valueFrom: { secretKeyRef: { name: mysql-secret, key: MYSQL_PASSWORD } }
+            - name: NATS_URL
+              value: "nats://nats-0.nats-headless:4222,nats-1.nats-headless:4222,nats-2.nats-headless:4222"
+            - name: NATS_USER
+              valueFrom: { secretKeyRef: { name: nats-auth, key: GAME_USER } }
+            - name: NATS_PASSWORD
+              valueFrom: { secretKeyRef: { name: nats-auth, key: GAME_PASSWORD } }
           volumeMounts:
             - { name: config, mountPath: /app/configs/game, readOnly: true }
+            - { name: nats-tls, mountPath: /etc/nats/tls, readOnly: true }
           # 19.6 探针表（P7 已实现）：
           #   /healthz 存活：进程活着即 200，不查依赖（避免中间件抖动引发重启风暴）
           #   /readyz  就绪：MySQL + Redis 可用才 200，不通则从 Endpoints 摘除
@@ -50,6 +57,8 @@ spec:
       volumes:
         - name: config
           configMap: { name: game-config }
+        - name: nats-tls
+          secret: { secretName: nats-tls }
 ---
 apiVersion: v1
 kind: Service

@@ -18,6 +18,8 @@ for name in gateway_rsa login_rsa; do
     openssl pkey -in "$private" -pubout -out "$public"
   fi
 done
+# NATS TLS 证书（自签开发用，10 年有效，不入库）
+./scripts/gen-nats-certs.sh
 # 通过 docker cp 更新命名卷，避免 Docker Desktop 宿主机目录共享依赖。
 docker compose -f deploy/docker-compose.yaml create assets
 assets_id="$(docker compose -f deploy/docker-compose.yaml ps -a -q assets)"
@@ -25,7 +27,7 @@ docker cp configs/. "$assets_id:/configs/"
 docker cp -a deploy/keys/. "$assets_id:/keys/"
 docker cp sql/schema/. "$assets_id:/schema/"
 docker cp deploy/monitoring/. "$assets_id:/monitoring/"
-docker compose -f deploy/docker-compose.yaml up -d --build etcd redis mysql kafka center cross game login gateway
+docker compose -f deploy/docker-compose.yaml up -d --build etcd redis mysql kafka nats-1 nats-2 nats-3 center cross game login gateway
 for ((i=0; i<60; i++)); do
   ready=true
   for port in 8081 9101 9102 9201 9301; do

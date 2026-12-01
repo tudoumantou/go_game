@@ -76,10 +76,11 @@ fmt: ## go fmt 全量
 vet: ## go vet 全量
 	$(GO) vet ./...
 
-dev: ## 仅起中间件（etcd/redis/mysql/kafka）
-	docker compose -f deploy/docker-compose.yaml up -d etcd redis mysql kafka
+dev: ## 仅起中间件（etcd/redis/mysql/kafka/NATS 三节点）
+	./scripts/gen-nats-certs.sh
+	docker compose -f deploy/docker-compose.yaml up -d etcd redis mysql kafka nats-1 nats-2 nats-3
 
-run-all: ## 本地跑五个服务 + map（需先 make dev && make db-init && make db-seed）
+run-all: ## 本地跑五个服务 + map（需先 make dev && make db-init && make db-seed；dev 已含 NATS 集群）
 	@./scripts/run-all.sh
 
 test-integration: ## 集成测试（testcontainers 起真实中间件）

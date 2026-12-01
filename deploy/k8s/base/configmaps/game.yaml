@@ -69,3 +69,15 @@ data:
       total_timeout: 60s
       drain_timeout: 30s
       flush_timeout: 30s
+
+    nats:                          # 跨服玩法 + 跨节点 relay 的唯一数据面
+      url: "${NATS_URL}"           # 三节点列表由 workload 环境变量注入
+      reconnect_wait: "2s"
+      max_reconnect: 60
+      timeout: "2s"
+      user: "${NATS_USER}"         # 一个节点一个账号，见 nats-auth Secret
+      password: "${NATS_PASSWORD}"
+      token: ""
+      creds: ""
+      secure: true                 # TLS 强制开启，不自签降级
+      ca_file: "/etc/nats/tls/ca.pem"

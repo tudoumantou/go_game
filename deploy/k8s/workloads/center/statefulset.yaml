@@ -24,8 +24,15 @@ spec:
           env:
             - name: MYSQL_PASSWORD
               valueFrom: { secretKeyRef: { name: mysql-secret, key: MYSQL_PASSWORD } }
+            - name: NATS_URL
+              value: "nats://nats-0.nats-headless:4222,nats-1.nats-headless:4222,nats-2.nats-headless:4222"
+            - name: NATS_USER
+              valueFrom: { secretKeyRef: { name: nats-auth, key: CENTER_USER } }
+            - name: NATS_PASSWORD
+              valueFrom: { secretKeyRef: { name: nats-auth, key: CENTER_PASSWORD } }
           volumeMounts:
             - { name: config, mountPath: /app/configs/center, readOnly: true }
+            - { name: nats-tls, mountPath: /etc/nats/tls, readOnly: true }
           # 19.6 探针表：中心服 readiness = etcd 注册 + 选主完成（P2 exec 探针替换 TCP）
           startupProbe:   { tcpSocket: { port: grpc }, periodSeconds: 10, failureThreshold: 30 }
           readinessProbe: { tcpSocket: { port: grpc }, periodSeconds: 15 }
@@ -36,6 +43,8 @@ spec:
       volumes:
         - name: config
           configMap: { name: center-config }
+        - name: nats-tls
+          secret: { secretName: nats-tls }
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

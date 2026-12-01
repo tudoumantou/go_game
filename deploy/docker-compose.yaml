@@ -75,6 +75,47 @@ services:
       interval: 10s
       retries: 12
 
+  # ---------- NATS 三节点集群（跨服玩法 + 跨节点 relay 的唯一数据面）----------
+  # 三节点而非单点的理由：NATS 是全部服间业务消息的唯一通道，单节点挂掉
+  # 等于整个跨服玩法与跨节点投递同时失效。客户端 URL 列全部三个节点。
+  nats-1:
+    image: nats:2.10-alpine
+    command: ["-c", "/etc/nats/nats.conf", "--server_name", "nats-1"]
+    # 宿主机只暴露一个入口，本地 go run 用 nats://127.0.0.1:4222
+    ports: ["127.0.0.1:4222:4222"]
+    volumes:
+      - ./nats/nats.conf:/etc/nats/nats.conf:ro
+      - ./nats/auth.dev.conf:/etc/nats/auth.conf:ro
+      - ./nats/certs:/etc/nats/tls:ro
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8222/healthz"]
+      interval: 5s
+      retries: 12
+
+  nats-2:
+    image: nats:2.10-alpine
+    command: ["-c", "/etc/nats/nats.conf", "--server_name", "nats-2"]
+    volumes:
+      - ./nats/nats.conf:/etc/nats/nats.conf:ro
+      - ./nats/auth.dev.conf:/etc/nats/auth.conf:ro
+      - ./nats/certs:/etc/nats/tls:ro
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8222/healthz"]
+      interval: 5s
+      retries: 12
+
+  nats-3:
+    image: nats:2.10-alpine
+    command: ["-c", "/etc/nats/nats.conf", "--server_name", "nats-3"]
+    volumes:
+      - ./nats/nats.conf:/etc/nats/nats.conf:ro
+      - ./nats/auth.dev.conf:/etc/nats/auth.conf:ro
+      - ./nats/certs:/etc/nats/tls:ro
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8222/healthz"]
+      interval: 5s
+      retries: 12
+
   login:
     build:
       context: ..
@@ -131,28 +172,43 @@ services:
     ports: ["127.0.0.1:9100:9100", "127.0.0.1:9102:9102"]
     environment:
       KAFKA_BROKERS: "kafka:9092"
+      NATS_URL: "nats://nats-1:4222,nats-2:4222,nats-3:4222"
+      NATS_USER: "game-01"
+      NATS_PASSWORD: "dev_game_01"
     volumes:
       - configs:/app/configs:ro
       - keys:/app/keys:ro
+      - ./nats/certs:/etc/nats/tls:ro
     command: ["-config", "/app/configs/game/game-docker.yaml"]
     depends_on:
       mysql: { condition: service_healthy }
       redis: { condition: service_healthy }
       kafka: { condition: service_healthy }
       etcd: { condition: service_healthy }
+      nats-1: { condition: service_healthy }
+      nats-2: { condition: service_healthy }
+      nats-3: { condition: service_healthy }
 
   center:
     build:
       context: ..
       dockerfile: ./deploy/docker/center.Dockerfile
     ports: ["127.0.0.1:9200:9200", "127.0.0.1:9201:9201"]
+    environment:
+      NATS_URL: "nats://nats-1:4222,nats-2:4222,nats-3:4222"
+      NATS_USER: "center-01"
+      NATS_PASSWORD: "dev_center_01"
     volumes:
       - configs:/app/configs:ro
+      - ./nats/certs:/etc/nats/tls:ro
     command: ["-config", "/app/configs/center/center-docker.yaml"]
     depends_on:
       etcd: { condition: service_healthy }
       redis: { condition: service_healthy }
       mysql: { condition: service_healthy }
+      nats-1: { condition: service_healthy }
+      nats-2: { condition: service_healthy }
+      nats-3: { condition: service_healthy }
 
   cross:
     stop_grace_period: 370s

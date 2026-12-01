@@ -1,0 +1,82 @@
+# NATS 三节点集群：全部服间业务消息的唯一数据面。
+#
+# 为什么必须是集群：NATS 挂掉 = 跨服玩法 + 跨节点 Actor 投递同时失效，
+# 而中心服不转发、也没有 gRPC 降级路径（四轮重构已删干净）。
+# StatefulSet 提供稳定的 nats-0/1/2 网络标识，routes 才能写成静态列表。
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nats
+  labels: { app: nats }
+spec:
+  replicas: 3
+  serviceName: nats-headless
+  selector:
+    matchLabels: { app: nats }
+  template:
+    metadata:
+      labels: { app: nats }
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: nats
+          image: nats:2.10-alpine
+          # --server_name 用 Pod 序号区分实例：kustomize 会把 $(POD_NAME)
+          # 展开成环境变量值；nats.conf 里不写死名字，三副本共用一份配置。
+          args: ["-c", "/etc/nats/nats.conf", "--server_name", "nats-$(POD_NAME)"]
+          env:
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+          ports:
+            - { name: client,  containerPort: 4222 }
+            - { name: cluster, containerPort: 6222 }
+            - { name: monitor, containerPort: 8222 }
+          volumeMounts:
+            - { name: config, mountPath: /etc/nats/nats.conf, subPath: nats.conf, readOnly: true }
+            - { name: auth,   mountPath: /etc/nats/auth.conf,   subPath: auth.conf, readOnly: true }
+            - { name: tls,    mountPath: /etc/nats/tls, readOnly: true }
+          readinessProbe:
+            httpGet: { path: /healthz, port: monitor }
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: { path: /healthz, port: monitor }
+            periodSeconds: 15
+            failureThreshold: 4
+          resources:
+            requests: { cpu: "500m", memory: "512Mi" }
+            limits:   { cpu: "2",    memory: "2Gi" }
+      volumes:
+        - name: config
+          configMap: { name: nats-config }
+        - name: auth
+          secret: { secretName: nats-auth }
+        # nats-tls 不是源码里的 Secret（私钥严禁入库）：用
+        #   kubectl -n game-study create secret generic nats-tls \
+        #     --from-file=ca.pem --from-file=server.pem --from-file=server-key.pem
+        # 创建，见 deploy/k8s/README.md。
+        - name: tls
+          secret: { secretName: nats-tls }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats-headless
+  labels: { app: nats }
+spec:
+  clusterIP: None
+  selector: { app: nats }
+  ports:
+    - { name: client,  port: 4222, targetPort: client }
+    - { name: cluster, port: 6222, targetPort: cluster }
+    - { name: monitor, port: 8222, targetPort: monitor }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats
+  labels: { app: nats }
+spec:
+  selector: { app: nats }
+  ports:
+    - { name: client, port: 4222, targetPort: client }

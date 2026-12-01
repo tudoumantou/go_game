@@ -17,6 +17,8 @@ coverage.txt
 /keys/*.pem
 /deploy/keys/*.pem
 !/deploy/keys/.gitkeep
+# NATS TLS 证书（scripts/gen-nats-certs.sh 生成，严禁入库）
+/deploy/nats/certs/*.pem
 
 # 本地环境
 .env

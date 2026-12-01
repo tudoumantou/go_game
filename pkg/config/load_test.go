@@ -49,3 +49,17 @@ func TestShippedGameConfigsLoad(t *testing.T) {
 		})
 	}
 }
+
+// TestNatsTLSCertPairValidation 验证 mTLS 证书必须成对配置。
+// 只给 cert 或只给 key 时 nats.go 会在建连时抛底层错误，定位成本高；
+// 启动期直接说清楚是哪两个字段不配对。
+func TestNatsTLSCertPairValidation(t *testing.T) {
+	cfg, err := Load("../../configs/game/game-dev.yaml")
+	require.NoError(t, err)
+
+	cfg.Nats.ClientCert = "/etc/nats/tls/client.pem"
+	require.ErrorContains(t, cfg.Validate(), "nats.client_cert 与 nats.client_key")
+
+	cfg.Nats.ClientKey = "/etc/nats/tls/client-key.pem"
+	require.NoError(t, cfg.Validate())
+}
