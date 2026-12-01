@@ -35,13 +35,16 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"time"
 
 	"game_study/pkg/config"
 	"game_study/pkg/log"
+	"game_study/pkg/metrics"
 	"game_study/pkg/trace/otelx"
 )
 
@@ -113,6 +116,19 @@ func Run(opts Options) {
 	logger = log.New(opts.Name, log.WithLevel(cfg.Log.Level))
 	logger.Info("config loaded", "name", cfg.Server.Name, "env", cfg.Server.Env)
 
+	// 进程级 panic 兜底：Build/Start/Shutdown 调用栈里逃逸的 panic 会在这里
+	// 被打成结构化日志（含堆栈）后以退出码 2 结束——区别于普通失败的 1，
+	// 让 supervisor / K8s 能从退出码区分「崩了」和「主动失败」。
+	// 注意 recover 只覆盖本 goroutine：Actor 内自起 goroutine 的 panic 仍会
+	// 直接挂进程，那类要靠各 goroutine 自己 recover（actor 分片已做）。
+	defer guardPanic(logger, os.Exit)()
+
+	// 诊断开关：pprof 端点 + block/mutex 采样率。放在 Build 之前——
+	// 各服务的 NewServer 会调 registerPprof 读这个开关，必须先注入。
+	// PPROF_ENABLE=1 环境变量可覆盖配置（排障时不必改配置文件）。
+	metrics.ConfigureProfiling(cfg.Metrics.PprofEnable,
+		cfg.Metrics.BlockProfileRate, cfg.Metrics.MutexProfileFraction)
+
 	// 链路 SDK：未配置时 noop（pkg/trace 的打点 API 照常可用）。失败只告警——
 	// 可观测性不是业务前提，不该因为采集端不可达就拒绝启动游戏服。
 	serviceName := cfg.Trace.ServiceName
@@ -139,7 +155,16 @@ func Run(opts Options) {
 		logger.Error("build server failed", "err", err)
 		os.Exit(1)
 	}
-	logger.Info(opts.Name+" bootstrap done, starting", "listen", listenAddr(cfg))
+	// 诊断入口写进启动日志：出问题时第一件事是知道去哪抓 profile。
+	// pprof 是否可达由环境变量/配置决定，这里如实反映，避免排查时对着
+	// 一个 404 的 /debug/pprof 页面发呆。
+	pprofState := "off"
+	if os.Getenv("PPROF_ENABLE") == "1" || cfg.Metrics.PprofEnable {
+		pprofState = "on"
+	}
+	logger.Info(opts.Name+" bootstrap done, starting",
+		"listen", listenAddr(cfg),
+		"metrics", cfg.Metrics.Addr, "pprof", pprofState)
 
 	// Start 阻塞至 ctx 取消（正常，返回 nil）或启动失败（返回错误）。
 	startErr := srv.Start(ctx)
@@ -200,4 +225,29 @@ func listenAddr(cfg *config.Config) string {
 		}
 	}
 	return "-"
+}
+
+// guardPanic 返回用于 defer 的 panic 兜底函数。
+//
+// 写成「返回闭包」而非直接 defer recover，是为了把退出动作注入（exit）——
+// 测试里传一个记录退出码的假函数，就不必真的 os.Exit 杀掉测试进程。
+//
+// 生产传入 os.Exit：捕获后先打结构化日志（panic 值 + 完整堆栈），Sync 后
+// 以退出码 2 结束。退出码 2 与常规失败的 1 区分开，supervisor / K8s 据此
+// 判断是「进程崩溃」还是「有序失败」。
+//
+// 边界：recover 只作用于调用 defer 的那个 goroutine。Actor 分片内部另有
+// recover（见 pkg/actor 的 shard.process），本兜底覆盖的是主 goroutine 上
+// Build / Start / Shutdown 调用栈里逃逸的 panic。
+func guardPanic(logger *log.Logger, exit func(int)) func() {
+	return func() {
+		r := recover()
+		if r == nil {
+			return
+		}
+		logger.Error("FATAL: unrecovered panic",
+			"panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+		_ = logger.Sync()
+		exit(2)
+	}
 }

@@ -97,6 +97,14 @@ log:
 metrics:
   enable: true
   addr: "0.0.0.0:9102"
+  # pprof 默认关闭（堆快照含业务数据）。排障时二选一：
+  #   临时：PPROF_ENABLE=1 ./bin/game ...（不依赖配置，改完即生效）
+  #   长期：下面改 true（仅限内网 metrics 端口）
+  pprof_enable: false
+  # 采样率默认 0 = 打开 pprof 时取 1（全采样）。排查 channel 阻塞/锁竞争
+  # 时保持默认即可；全采样开销过高再调大（每 N 次记录 1 次）。
+  block_profile_rate: 0
+  mutex_profile_fraction: 0
 
 shutdown:
   register_drain: 3s            # 摘注册后等网关感知，再停 RPC（滚动发布）

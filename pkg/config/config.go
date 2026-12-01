@@ -311,7 +311,22 @@ type LogConfig struct {
 
 type MetricsConfig struct {
 	Enable bool   `yaml:"enable"`
-	Addr   string `yaml:"addr"` // /metrics 暴露地址
+	Addr   string `yaml:"addr"` // /metrics 暴露地址（pprof 也挂在这个 mux 上）
+
+	// PprofEnable 是否暴露 /debug/pprof/* 端点。
+	//
+	// 默认 false：profile 能读出堆里的业务数据（玩家状态、会话），不该
+	// 在默认配置下可达。排障时用环境变量 PPROF_ENABLE=1 临时打开，
+	// 或在这里写成 true 长期开启（仅限内网 metrics 端口）。
+	// 两种开关是「或」关系，任一打开即生效。
+	PprofEnable bool `yaml:"pprof_enable"`
+	// BlockProfileRate 阻塞事件采样率（纳秒）。
+	// 0 或未配 = 打开 pprof 时取 1（全采样）；仅在 pprof 开启时生效。
+	// 平时不必配，排障时若全采样开销过高再调大。
+	BlockProfileRate int `yaml:"block_profile_rate"`
+	// MutexProfileFraction 锁竞争采样率（每 N 次竞争记录 1 次）。
+	// 0 或未配 = 打开 pprof 时取 1（全采样）；仅在 pprof 开启时生效。
+	MutexProfileFraction int `yaml:"mutex_profile_fraction"`
 }
 
 // TraceConfig 链路追踪（OTel SDK + OTLP gRPC）。

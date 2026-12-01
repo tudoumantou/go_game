@@ -31,3 +31,6 @@ coverage.txt
 
 # 文档单独维护在 go_game_docs 仓库，公开代码仓不纳入
 /docs/
+
+# 一键诊断脚本的抓取现场（含内存快照，可能含业务数据，严禁入库）
+/diagnostics/

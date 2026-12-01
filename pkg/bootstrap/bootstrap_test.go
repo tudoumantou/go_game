@@ -3,7 +3,10 @@ package bootstrap
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"game_study/pkg/config"
+	"game_study/pkg/log"
 )
 
 // TestListenAddr 启动日志里的 listen 必须是「业务端口」，不是运维端口。
@@ -56,4 +59,25 @@ func TestShutdownBudgetIsPositive(t *testing.T) {
 	if defaultShutdownBudget <= 0 {
 		t.Fatalf("defaultShutdownBudget 必须为正，实际 %v", defaultShutdownBudget)
 	}
+}
+
+// TestGuardPanic 验证 panic 兜底：捕获后以退出码 2 结束，正常路径不误触发。
+// exit 注入假函数，避免真的 os.Exit 杀掉测试进程。
+func TestGuardPanic(t *testing.T) {
+	logger := log.New("unit-test")
+
+	// ① 无 panic：正常返回，exit 不应被调用
+	exitCode := -1
+	func() {
+		defer guardPanic(logger, func(c int) { exitCode = c })()
+		_ = 1 // 正常执行
+	}()
+	require.Equal(t, -1, exitCode, "无 panic 时不应调用 exit")
+
+	// ② 有 panic：兜底捕获，exit(2)
+	func() {
+		defer guardPanic(logger, func(c int) { exitCode = c })()
+		panic("boom")
+	}()
+	require.Equal(t, 2, exitCode, "panic 后应以退出码 2 结束")
 }
